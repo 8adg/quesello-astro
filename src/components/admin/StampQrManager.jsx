@@ -51,7 +51,7 @@ export default function StampQrManager() {
           .order('token', { ascending: true }),
         stamparSupabase
           .from('profiles')
-          .select('id, slug, nombre, user_email'),
+          .select('id, slug, nombre'),
         queselloSupabase
           .from('presupuestos')
           .select('id, numero, cliente, estado')

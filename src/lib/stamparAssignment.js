@@ -62,11 +62,36 @@ export async function assignNextVirginTokenToOrder({
     );
   }
 
+  const adminSecret = String(import.meta.env.PUBLIC_STAMPAR_ADMIN_SECRET || '').trim();
+  const cleanCustomer = String(customerName || '').trim() || null;
+
+  if (adminSecret) {
+    const { data: rpcData, error: rpcError } = await stamparSupabase.rpc('assign_stamp_to_order', {
+      admin_secret: adminSecret,
+      p_token: nextVirgin.token,
+      p_order_ref: cleanRef,
+      p_customer_name: cleanCustomer,
+    });
+
+    if (!rpcError && rpcData) {
+      return { stamp: Array.isArray(rpcData) ? rpcData[0] : rpcData, alreadyAssigned: false };
+    }
+
+    const isMissingRpc =
+      rpcError?.code === 'PGRST202' ||
+      rpcError?.code === '42883' ||
+      /could not find the function/i.test(String(rpcError?.message || ''));
+
+    if (rpcError && !isMissingRpc) {
+      throw rpcError;
+    }
+  }
+
   const { data: updated, error: updateError } = await stamparSupabase
     .from('stamps')
     .update({
       order_ref: cleanRef,
-      customer_name: String(customerName || '').trim() || null,
+      customer_name: cleanCustomer,
     })
     .eq('token', nextVirgin.token)
     .is('order_ref', null)
@@ -83,6 +108,27 @@ export async function assignNextVirginTokenToOrder({
 export async function releaseStampOrderAssignment(token) {
   const cleanToken = String(token || '').trim().toUpperCase();
   if (!cleanToken) return null;
+
+  const adminSecret = String(import.meta.env.PUBLIC_STAMPAR_ADMIN_SECRET || '').trim();
+  if (adminSecret) {
+    const { data: rpcData, error: rpcError } = await stamparSupabase.rpc('release_stamp_order', {
+      admin_secret: adminSecret,
+      p_token: cleanToken,
+    });
+
+    if (!rpcError) {
+      return Array.isArray(rpcData) ? rpcData[0] || null : rpcData;
+    }
+
+    const isMissingRpc =
+      rpcError?.code === 'PGRST202' ||
+      rpcError?.code === '42883' ||
+      /could not find the function/i.test(String(rpcError?.message || ''));
+
+    if (!isMissingRpc) {
+      throw rpcError;
+    }
+  }
 
   const { data, error } = await stamparSupabase
     .from('stamps')

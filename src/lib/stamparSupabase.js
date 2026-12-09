@@ -1,7 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 
-const stamparSupabaseUrl = import.meta.env.PUBLIC_STAMPAR_SUPABASE_URL;
-const stamparSupabaseKey = import.meta.env.PUBLIC_STAMPAR_SUPABASE_PUBLISHABLE_KEY;
+const stamparSupabaseUrl = String(import.meta.env.PUBLIC_STAMPAR_SUPABASE_URL || '').trim();
+const stamparSupabaseKey = String(import.meta.env.PUBLIC_STAMPAR_SUPABASE_PUBLISHABLE_KEY || '').trim();
+
+export const hasStamparCredentials = Boolean(stamparSupabaseUrl && stamparSupabaseKey);
 
 export const stamparSupabase = createClient(
   stamparSupabaseUrl || 'https://placeholder.supabase.co',

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quesello-pwa-v4';
+const CACHE_NAME = 'quesello-pwa-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -95,14 +95,23 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = event.request.url;
+  try {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.origin !== self.location.origin) {
+      return;
+    }
+  } catch {
+    return;
+  }
+
   if (
     url.includes('localhost') ||
     url.includes('127.0.0.1') ||
     url.includes('/admin') ||
     url.includes('sw.js') ||
-    url.includes('supabase.co') || 
-    url.includes('google-analytics.com') || 
-    url.includes('googletagmanager.com') || 
+    url.includes('supabase.co') ||
+    url.includes('google-analytics.com') ||
+    url.includes('googletagmanager.com') ||
     url.includes('firestore.googleapis.com')
   ) {
     return;
