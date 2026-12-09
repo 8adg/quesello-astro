@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { getOrderSvgUrl, getOrderDjUrl, downloadSvgDirect, downloadPdfDirect } from './svgOrderUtils';
+import { downloadStampQrSvg } from '../../lib/stamparQr';
 
 function extractPhoneFromObs(observaciones) {
   if (!observaciones || typeof observaciones !== 'string') return null;
@@ -22,6 +23,9 @@ export default function BudgetRow({
   pagado,
   estado,
   observaciones,
+  hasQrStamp = false,
+  assignedStamp = null,
+  onAssignQrToken,
   onEdit,
   onRefresh,
   onPrint,
@@ -114,6 +118,58 @@ export default function BudgetRow({
           <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#725438', marginTop: '4px' }}>
             Retiro: {formattedRetiro}
           </div>
+          {assignedStamp && (
+            <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+              <span
+                style={{
+                  background: '#DBEAFE',
+                  color: '#1E40AF',
+                  padding: '4px 10px',
+                  borderRadius: '10px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                }}
+              >
+                Token #{assignedStamp.token} · Asignado a Presupuesto #{numero} ({assignedStamp.status === 'active' ? 'Activo' : 'Sin activar'})
+              </span>
+              <button
+                type="button"
+                onClick={() => downloadStampQrSvg(assignedStamp.token, 30)}
+                style={{
+                  background: '#4b3b28',
+                  color: 'white',
+                  border: 'none',
+                  padding: '5px 10px',
+                  borderRadius: '10px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Descargar SVG 30×30 mm
+              </button>
+            </div>
+          )}
+          {!assignedStamp && hasQrStamp && onAssignQrToken && (
+            <div style={{ marginTop: '8px' }}>
+              <button
+                type="button"
+                onClick={onAssignQrToken}
+                style={{
+                  background: '#FF5E5E',
+                  color: 'white',
+                  border: 'none',
+                  padding: '6px 12px',
+                  borderRadius: '10px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Asignar Token QR Virgen
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Fila 3: Cobro y Estado Entrega */}
@@ -361,6 +417,58 @@ export default function BudgetRow({
           <div style={{ fontSize: '11px', color: 'rgb(100, 116, 139)', fontWeight: 400, marginTop: '4px' }}>
             Retiro: {formattedRetiro}
           </div>
+          {assignedStamp && (
+            <div style={{ marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+              <span
+                style={{
+                  background: '#DBEAFE',
+                  color: '#1E40AF',
+                  padding: '3px 9px',
+                  borderRadius: '10px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                }}
+              >
+                Token #{assignedStamp.token} · Asignado a Presupuesto #{numero} ({assignedStamp.status === 'active' ? 'Activo' : 'Sin activar'})
+              </span>
+              <button
+                type="button"
+                onClick={() => downloadStampQrSvg(assignedStamp.token, 30)}
+                style={{
+                  background: '#4b3b28',
+                  color: 'white',
+                  border: 'none',
+                  padding: '4px 9px',
+                  borderRadius: '10px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Descargar SVG 30×30 mm
+              </button>
+            </div>
+          )}
+          {!assignedStamp && hasQrStamp && onAssignQrToken && (
+            <div style={{ marginTop: '6px' }}>
+              <button
+                type="button"
+                onClick={onAssignQrToken}
+                style={{
+                  background: '#FF5E5E',
+                  color: 'white',
+                  border: 'none',
+                  padding: '5px 10px',
+                  borderRadius: '10px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Asignar Token QR Virgen
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Monto Total */}

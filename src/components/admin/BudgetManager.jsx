@@ -5,6 +5,8 @@ import MpReconciliation from './MpReconciliation';
 import { supabase } from '../../lib/supabase';
 import PrintModal from './PrintModal';
 import { deleteOrderSvgFile } from './svgOrderUtils';
+import { stamparSupabase } from '../../lib/stamparSupabase';
+import { assignNextVirginTokenToOrder, isQrStampText } from '../../lib/stamparAssignment';
 
 export default function BudgetManager() {
   const [view, setView] = useState('list'); // 'list' | 'editor' | 'reconciliation'
@@ -16,6 +18,8 @@ export default function BudgetManager() {
   const [printingOrder, setPrintingOrder] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [toast, setToast] = useState(null);
+  const [stampsByOrderRef, setStampsByOrderRef] = useState({});
+  const [qrOrderIds, setQrOrderIds] = useState({});
 
   const FRANQUICIA_ID = 1;
 
@@ -32,13 +36,60 @@ export default function BudgetManager() {
 
   const loadOrders = async () => {
     setLoading(true);
-    const { data } = await supabase
-      .from('presupuestos')
-      .select('*')
-      .eq('franquicia_id', FRANQUICIA_ID)
-      .order('id', { ascending: false });
-    if (data) setOrders(data);
+    const [ordersRes, itemsRes, stampsRes] = await Promise.all([
+      supabase
+        .from('presupuestos')
+        .select('*')
+        .eq('franquicia_id', FRANQUICIA_ID)
+        .order('id', { ascending: false }),
+      supabase.from('presupuesto_items').select('presupuesto_id, descripcion'),
+      stamparSupabase
+        .from('stamps')
+        .select('token, status, order_ref, customer_name')
+        .not('order_ref', 'is', null),
+    ]);
+
+    if (ordersRes.data) setOrders(ordersRes.data);
+
+    if (itemsRes.data) {
+      const qrMap = {};
+      itemsRes.data.forEach((it) => {
+        if (isQrStampText(it.descripcion)) {
+          qrMap[it.presupuesto_id] = true;
+        }
+      });
+      setQrOrderIds(qrMap);
+    }
+
+    if (!stampsRes.error && Array.isArray(stampsRes.data)) {
+      const stampMap = {};
+      stampsRes.data.forEach((s) => {
+        if (s.order_ref) {
+          stampMap[String(s.order_ref)] = s;
+        }
+      });
+      setStampsByOrderRef(stampMap);
+    }
+
     setLoading(false);
+  };
+
+  const handleAssignQrToken = async (order) => {
+    const orderRef = String(order.numero || order.id);
+    try {
+      const { stamp, alreadyAssigned } = await assignNextVirginTokenToOrder({
+        orderRef,
+        customerName: order.cliente || '',
+      });
+      showToast(
+        alreadyAssigned
+          ? `Pedido #${orderRef} ya tiene el token #${stamp.token}`
+          : `Token #${stamp.token} asignado a Presupuesto #${orderRef}`
+      );
+      await loadOrders();
+    } catch (err) {
+      showToast(err?.message || 'No se pudo asignar el token QR');
+    }
   };
 
   const showToast = (message) => {
@@ -261,6 +312,9 @@ export default function BudgetManager() {
             pagado={order.pagado}
             estado={order.estado}
             observaciones={order.observaciones}
+            hasQrStamp={Boolean(qrOrderIds[order.id] || isQrStampText(order.observaciones))}
+            assignedStamp={stampsByOrderRef[String(order.numero || order.id)] || null}
+            onAssignQrToken={() => handleAssignQrToken(order)}
             onEdit={() => {
               setEditingOrder(order);
               setView('editor');
