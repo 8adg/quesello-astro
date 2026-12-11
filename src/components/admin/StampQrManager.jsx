@@ -3,8 +3,10 @@ import { stamparSupabase, STAMPAR_PUBLIC_BASE_URL } from '../../lib/stamparSupab
 import { supabase as queselloSupabase } from '../../lib/supabase.js';
 import { buildStampQrPayload, downloadStampQrSvg } from '../../lib/stamparQr.js';
 import {
+  adminDeleteStamp,
+  adminReassignStamp,
+  adminUnlinkStamp,
   assignNextVirginTokenToOrder,
-  releaseStampOrderAssignment,
 } from '../../lib/stamparAssignment.js';
 
 // Alfabeto alfanumérico de 5 caracteres sin caracteres ambiguos (0, O, 1, l, I)
@@ -35,6 +37,9 @@ export default function StampQrManager() {
   const [filterStatus, setFilterStatus] = useState('all'); // 'all' | 'free' | 'assigned' | 'active'
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [busyToken, setBusyToken] = useState('');
+  const [reassignTarget, setReassignTarget] = useState(null);
+  const [reassignProfileId, setReassignProfileId] = useState('');
 
   const showMessage = (text, type = 'success') => {
     setFeedback({ text, type });
@@ -175,22 +180,121 @@ export default function StampQrManager() {
     }
   };
 
-  const handleReleaseAssignment = async (token) => {
+  const handleUnlinkStamp = async (stamp) => {
+    const isActive = stamp.status === 'active' || stamp.status === 'claimed';
+    const confirmMsg = isActive
+      ? `¿Desvincular el sello #${stamp.token} de su perfil actual y devolverlo a VIRGEN LIBRE?`
+      : `¿Desvincular el sello #${stamp.token} del Presupuesto #${stamp.order_ref} y devolverlo a VIRGEN LIBRE?`;
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setBusyToken(stamp.token);
     try {
-      await releaseStampOrderAssignment(token);
-      showMessage(`Token #${token} liberado nuevamente al stock virgen.`);
-      await loadData();
+      const updated = await adminUnlinkStamp(stamp.token);
+      setStamps((prev) =>
+        prev.map((item) =>
+          item.token === stamp.token
+            ? updated || {
+                ...item,
+                status: 'unclaimed',
+                profile_id: null,
+                order_ref: null,
+                customer_name: null,
+                activated_at: null,
+              }
+            : item
+        )
+      );
+      showMessage(`Sello #${stamp.token} desvinculado y devuelto a VIRGEN LIBRE.`);
     } catch (err) {
-      showMessage(err?.message || 'No se pudo liberar el token.', 'error');
+      showMessage(err?.message || 'No se pudo desvincular el sello.', 'error');
+    } finally {
+      setBusyToken('');
     }
   };
+
+  const openReassignModal = (stamp) => {
+    setReassignTarget(stamp);
+    setReassignProfileId(stamp.profile_id || '');
+  };
+
+  const handleConfirmReassign = async (e) => {
+    e.preventDefault();
+    if (!reassignTarget) return;
+    if (!reassignProfileId) {
+      showMessage('Seleccioná un perfil para reasignar el sello.', 'error');
+      return;
+    }
+
+    const token = reassignTarget.token;
+    setBusyToken(token);
+    try {
+      const updated = await adminReassignStamp(token, reassignProfileId);
+      const chosenProfile = profilesById[reassignProfileId];
+      setStamps((prev) =>
+        prev.map((item) =>
+          item.token === token
+            ? updated || {
+                ...item,
+                status: 'active',
+                profile_id: reassignProfileId,
+              }
+            : item
+        )
+      );
+      setReassignTarget(null);
+      setReassignProfileId('');
+      showMessage(
+        chosenProfile?.slug
+          ? `Sello #${token} reasignado a @${chosenProfile.slug}.`
+          : `Sello #${token} reasignado correctamente.`
+      );
+    } catch (err) {
+      showMessage(err?.message || 'No se pudo reasignar el sello.', 'error');
+    } finally {
+      setBusyToken('');
+    }
+  };
+
+  const handleDeleteStamp = async (stamp) => {
+    const isActive = stamp.status === 'active' || stamp.status === 'claimed';
+    const firstMsg = isActive
+      ? `⚠️ ATENCIÓN: El sello #${stamp.token} está ACTIVO. Si lo eliminás, el QR físico dejará de funcionar.\n\n¿Querés continuar?`
+      : `¿Eliminar el token #${stamp.token} del inventario?`;
+
+    if (!window.confirm(firstMsg)) return;
+    if (
+      !window.confirm(
+        `Confirmación final: ¿Eliminar permanentemente el token #${stamp.token}? Esta acción no se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+
+    setBusyToken(stamp.token);
+    try {
+      await adminDeleteStamp(stamp.token);
+      setStamps((prev) => prev.filter((item) => item.token !== stamp.token));
+      showMessage(`Token #${stamp.token} eliminado del inventario.`);
+    } catch (err) {
+      showMessage(err?.message || 'No se pudo eliminar el token.', 'error');
+    } finally {
+      setBusyToken('');
+    }
+  };
+
+  const profilesList = useMemo(() => {
+    return Object.values(profilesById).sort((a, b) =>
+      String(a.slug || a.nombre || '').localeCompare(String(b.slug || b.nombre || ''))
+    );
+  }, [profilesById]);
 
   const counts = useMemo(() => {
     let free = 0;
     let assigned = 0;
     let active = 0;
     stamps.forEach((s) => {
-      if (s.status === 'active') active += 1;
+      if (s.status === 'active' || s.status === 'claimed') active += 1;
       else if (s.order_ref) assigned += 1;
       else free += 1;
     });
@@ -200,7 +304,7 @@ export default function StampQrManager() {
   const filteredStamps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return stamps.filter((stamp) => {
-      const isActive = stamp.status === 'active';
+      const isActive = stamp.status === 'active' || stamp.status === 'claimed';
       const isAssigned = !isActive && Boolean(stamp.order_ref);
       const isFree = !isActive && !stamp.order_ref;
 
@@ -544,8 +648,9 @@ export default function StampQrManager() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {filteredStamps.map((stamp) => {
               const linkedProfile = stamp.profile_id ? profilesById[stamp.profile_id] : null;
-              const isActive = stamp.status === 'active';
+              const isActive = stamp.status === 'active' || stamp.status === 'claimed';
               const isAssigned = !isActive && Boolean(stamp.order_ref);
+              const isBusy = busyToken === stamp.token;
               const qrPayload = buildStampQrPayload(stamp.token);
 
               return (
@@ -658,10 +763,29 @@ export default function StampQrManager() {
                       Descargar SVG 30×30 mm
                     </button>
 
-                    {isAssigned && (
+                    <button
+                      type="button"
+                      onClick={() => openReassignModal(stamp)}
+                      disabled={isBusy}
+                      style={{
+                        background: 'white',
+                        color: '#4b3b28',
+                        border: '1px solid #EAE5D3',
+                        padding: '10px 12px',
+                        borderRadius: '14px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: isBusy ? 'wait' : 'pointer',
+                      }}
+                    >
+                      Reasignar
+                    </button>
+
+                    {(isActive || isAssigned) && (
                       <button
                         type="button"
-                        onClick={() => handleReleaseAssignment(stamp.token)}
+                        onClick={() => handleUnlinkStamp(stamp)}
+                        disabled={isBusy}
                         style={{
                           background: 'white',
                           color: '#735c3f',
@@ -670,12 +794,30 @@ export default function StampQrManager() {
                           borderRadius: '14px',
                           fontSize: '12px',
                           fontWeight: 600,
-                          cursor: 'pointer',
+                          cursor: isBusy ? 'wait' : 'pointer',
                         }}
                       >
-                        Liberar
+                        Desvincular
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteStamp(stamp)}
+                      disabled={isBusy}
+                      style={{
+                        background: 'transparent',
+                        color: '#991B1B',
+                        border: '1px solid #FECACA',
+                        padding: '10px 12px',
+                        borderRadius: '14px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: isBusy ? 'wait' : 'pointer',
+                      }}
+                    >
+                      Eliminar
+                    </button>
                   </div>
                 </div>
               );
@@ -683,6 +825,110 @@ export default function StampQrManager() {
           </div>
         )}
       </div>
+
+      {/* Modal Reasignar Perfil */}
+      {reassignTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Reasignar sello #${reassignTarget.token}`}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(75, 59, 40, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+            zIndex: 50,
+          }}
+        >
+          <form
+            onSubmit={handleConfirmReassign}
+            style={{
+              width: '100%',
+              maxWidth: '440px',
+              background: 'white',
+              borderRadius: '24px',
+              padding: '24px',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.18)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#4b3b28' }}>
+                Reasignar sello #{reassignTarget.token}
+              </h2>
+              <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#735c3f' }}>
+                Elegí el perfil de stamp.ar al que querés vincular este QR físico.
+              </p>
+            </div>
+
+            <select
+              value={reassignProfileId}
+              onChange={(e) => setReassignProfileId(e.target.value)}
+              disabled={busyToken === reassignTarget.token}
+              style={{
+                padding: '11px 12px',
+                borderRadius: '14px',
+                border: '1px solid #EAE5D3',
+                background: '#FAF9F5',
+                color: '#4b3b28',
+                fontSize: '13px',
+              }}
+            >
+              <option value="">Seleccionar perfil (@slug · nombre)...</option>
+              {profilesList.map((p) => (
+                <option key={p.id} value={p.id}>
+                  @{p.slug || 'sin-slug'} · {p.nombre || 'Sin nombre'}
+                </option>
+              ))}
+            </select>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setReassignTarget(null);
+                  setReassignProfileId('');
+                }}
+                disabled={busyToken === reassignTarget.token}
+                style={{
+                  background: '#F4F1E1',
+                  color: '#4b3b28',
+                  border: 'none',
+                  padding: '10px 16px',
+                  borderRadius: '14px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={busyToken === reassignTarget.token || !reassignProfileId}
+                style={{
+                  background: '#FF5E5E',
+                  color: 'white',
+                  border: 'none',
+                  padding: '10px 18px',
+                  borderRadius: '14px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: busyToken === reassignTarget.token ? 'wait' : 'pointer',
+                  opacity: !reassignProfileId ? 0.6 : 1,
+                }}
+              >
+                {busyToken === reassignTarget.token ? 'Guardando...' : 'Guardar reasignación'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -146,3 +146,61 @@ export async function releaseStampOrderAssignment(token) {
   }
   return data;
 }
+
+function requireAdminSecret() {
+  const adminSecret = String(import.meta.env.PUBLIC_STAMPAR_ADMIN_SECRET || '').trim();
+  if (!adminSecret) {
+    throw new Error('Falta configurar PUBLIC_STAMPAR_ADMIN_SECRET en .env.');
+  }
+  return adminSecret;
+}
+
+export async function adminReassignStamp(token, profileId) {
+  const cleanToken = String(token || '').trim().toUpperCase();
+  if (!cleanToken) throw new Error('Token inválido.');
+  if (!profileId) throw new Error('Seleccioná un perfil destino.');
+
+  const adminSecret = requireAdminSecret();
+  const { data, error } = await stamparSupabase.rpc('admin_reassign_stamp', {
+    admin_secret: adminSecret,
+    p_token: cleanToken,
+    p_profile_id: profileId,
+  });
+
+  if (error) {
+    throw new Error(`Error al reasignar #${cleanToken}: ${error.message}`);
+  }
+  return Array.isArray(data) ? data[0] || null : data;
+}
+
+export async function adminUnlinkStamp(token) {
+  const cleanToken = String(token || '').trim().toUpperCase();
+  if (!cleanToken) throw new Error('Token inválido.');
+
+  const adminSecret = requireAdminSecret();
+  const { data, error } = await stamparSupabase.rpc('admin_unlink_stamp', {
+    admin_secret: adminSecret,
+    p_token: cleanToken,
+  });
+
+  if (error) {
+    throw new Error(`Error al desvincular #${cleanToken}: ${error.message}`);
+  }
+  return Array.isArray(data) ? data[0] || null : data;
+}
+
+export async function adminDeleteStamp(token) {
+  const cleanToken = String(token || '').trim().toUpperCase();
+  if (!cleanToken) throw new Error('Token inválido.');
+
+  const adminSecret = requireAdminSecret();
+  const { error } = await stamparSupabase.rpc('admin_delete_stamp', {
+    admin_secret: adminSecret,
+    p_token: cleanToken,
+  });
+
+  if (error) {
+    throw new Error(`Error al eliminar #${cleanToken}: ${error.message}`);
+  }
+  return true;
+}
