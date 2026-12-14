@@ -175,7 +175,12 @@ export default function BudgetManager() {
   if (view === 'reconciliation') {
     return (
       <div style={{ height: '100%' }}>
-        <MpReconciliation onBack={() => setView('list')} />
+        <MpReconciliation
+          onBack={() => {
+            setView('list');
+            loadOrders();
+          }}
+        />
       </div>
     );
   }
